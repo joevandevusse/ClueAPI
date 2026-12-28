@@ -31,14 +31,22 @@ The API reads database credentials from environment variables:
 ## Running
 
 ```bash
-mvn package
 DB_URL=jdbc:postgresql://localhost:5432/jeopardy \
 DB_USER=jeopardy_user \
 DB_PASSWORD=yourpassword \
-java -jar target/ClueApi-1.0-SNAPSHOT.jar
+mvn compile exec:java -Dexec.mainClass=org.clueapi.ClueApi
 ```
 
-The server starts on port **7070**.
+If your local Postgres doesn't ask for a password (the Homebrew default), use your macOS username and any non-empty password:
+
+```bash
+DB_URL=jdbc:postgresql://localhost:5432/jeopardy DB_USER=$USER DB_PASSWORD=unused \
+  mvn compile exec:java -Dexec.mainClass=org.clueapi.ClueApi
+```
+
+The server starts on port **7070**; stop it with Ctrl+C. `java -jar` doesn't work, because the packaged jar doesn't include the libraries.
+
+To use the web app, leave this running and start [clue-study](https://github.com/joevandevusse/clue-study) with `npm run dev` in a second terminal.
 
 ## Running Tests
 
