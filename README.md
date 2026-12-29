@@ -51,6 +51,21 @@ DB_URL=jdbc:postgresql://localhost:5432/jeopardy DB_USER=$USER DB_PASSWORD=unuse
 
 The server starts on port **7070**; stop it with Ctrl+C. `java -jar` doesn't work, because the packaged jar doesn't include the libraries.
 
+### Starting at login
+
+The phone can sync only while ClueApi is running, so on the Mac with the database, let macOS run it:
+
+```bash
+scripts/install-service.sh              # install; run it again after changing the code
+scripts/install-service.sh --uninstall
+```
+
+It starts at login and restarts if it stops, so don't also start it by hand (port 7070 would be taken). The log is `~/Library/Logs/ClueApi.log`. The first time, Postgres.app asks whether to let java connect: click **Allow**.
+
+ClueApi has no login: anyone on the same network can read clues and add results. Only run it on a network you trust.
+
+### With the web app
+
 To use the web app, leave this running and start [clue-study](https://github.com/joevandevusse/clue-study) with `npm run dev` in a second terminal.
 
 ## Running Tests
