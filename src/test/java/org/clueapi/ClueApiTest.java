@@ -56,7 +56,12 @@ class ClueApiTest {
             id              SERIAL PRIMARY KEY,
             canonical_topic VARCHAR NOT NULL,
             passed          BOOLEAN NOT NULL,
-            recorded_at     TIMESTAMP NOT NULL DEFAULT now()
+            recorded_at     TIMESTAMP NOT NULL DEFAULT now(),
+            clue_id           VARCHAR,
+            jeopardy_category VARCHAR,
+            response_ms       INT,
+            source            VARCHAR NOT NULL DEFAULT 'web',
+            client_uuid       UUID UNIQUE
           )
           """);
 
@@ -167,6 +172,7 @@ class ClueApiTest {
       var response = client.get("/api/clues?topic=World%20History");
       assertEquals(200, response.code());
       String body = response.body().string();
+      assertTrue(body.contains("\"id\":\"c3\""), "should have the clue's id");
       assertTrue(body.contains("question"),      "should have 'question' field");
       assertTrue(body.contains("answer"),        "should have 'answer' field");
       assertTrue(body.contains("clueValue"),     "should have 'clueValue' field");
@@ -201,6 +207,136 @@ class ClueApiTest {
       assertEquals("World History", rs.getString("canonical_topic"));
       assertFalse(rs.getBoolean("passed"));
     }
+  }
+
+  @Test
+  void postStats_savesClueDetails() throws Exception {
+    JavalinTest.test(app, (server, client) -> {
+      var response = client.post("/api/stats", """
+          {"canonicalTopic":"World History","passed":true,"clueId":"c3",
+           "jeopardyCategory":"HISTORY","responseMs":4200}""");
+      assertEquals(201, response.code());
+    });
+    try (Connection conn = ds.getConnection();
+         var rs = conn.createStatement().executeQuery("SELECT * FROM user_stats")) {
+      assertTrue(rs.next());
+      assertEquals("c3",      rs.getString("clue_id"));
+      assertEquals("HISTORY", rs.getString("jeopardy_category"));
+      assertEquals(4200,      rs.getInt("response_ms"));
+      assertEquals("web",     rs.getString("source"));
+      assertNull(rs.getObject("client_uuid"));
+    }
+  }
+
+  @Test
+  void postStats_missingPassed_returns400() {
+    JavalinTest.test(app, (server, client) ->
+        assertEquals(400, client.post("/api/stats", "{\"canonicalTopic\":\"World History\"}").code()));
+  }
+
+  // ── POST /api/stats/batch ────────────────────────────────────────────────
+
+  private static final String U1 = "11111111-1111-1111-1111-111111111111";
+  private static final String U2 = "22222222-2222-2222-2222-222222222222";
+  private static final long   AT = 1_767_000_000_000L;
+
+  private static String phoneResult(String uuid, String clueId, String topic, boolean passed) {
+    return """
+        {"clientUuid":"%s","clueId":"%s","canonicalTopic":"%s","jeopardyCategory":"X",
+         "passed":%s,"responseMs":3000,"recordedAt":%d,"source":"android"}"""
+        .formatted(uuid, clueId, topic, passed, AT);
+  }
+
+  private int statCount() throws Exception {
+    try (Connection conn = ds.getConnection();
+         var rs = conn.createStatement().executeQuery("SELECT COUNT(*) FROM user_stats")) {
+      rs.next();
+      return rs.getInt(1);
+    }
+  }
+
+  @Test
+  void postBatch_sentTwice_storedOnceAndAcceptedBothTimes() throws Exception {
+    String body = "[" + phoneResult(U1, "c1", "Science & Nature", true) + ","
+        + phoneResult(U2, "c3", "World History", false) + "]";
+    JavalinTest.test(app, (server, client) -> {
+      for (int i = 0; i < 2; i++) {
+        var response = client.post("/api/stats/batch", body);
+        assertEquals(200, response.code());
+        JsonNode accepted = new ObjectMapper().readTree(response.body().string()).get("accepted");
+        assertEquals(2, accepted.size());
+        assertEquals(U1, accepted.get(0).asText());
+      }
+    });
+    assertEquals(2, statCount());
+  }
+
+  @Test
+  void postBatch_mixOfOldAndNew_addsOnlyNew() throws Exception {
+    JavalinTest.test(app, (server, client) -> {
+      client.post("/api/stats/batch", "[" + phoneResult(U1, "c1", "Science & Nature", true) + "]");
+      client.post("/api/stats/batch", "[" + phoneResult(U1, "c1", "Science & Nature", true) + ","
+          + phoneResult(U2, "c3", "World History", false) + "]");
+    });
+    assertEquals(2, statCount());
+  }
+
+  @Test
+  void postBatch_keepsPhoneTimeAndUsesCurrentTopic() throws Exception {
+    JavalinTest.test(app, (server, client) ->
+        assertEquals(200, client.post("/api/stats/batch",
+            "[" + phoneResult(U1, "c1", "Old Topic", true) + "]").code()));
+    try (Connection conn = ds.getConnection();
+         var rs = conn.createStatement().executeQuery("SELECT * FROM user_stats")) {
+      assertTrue(rs.next());
+      assertEquals("Science & Nature", rs.getString("canonical_topic"));
+      assertEquals(AT, rs.getTimestamp("recorded_at").getTime());
+      assertEquals("android", rs.getString("source"));
+    }
+  }
+
+  @Test
+  void postBatch_unknownClue_keepsSentTopic() throws Exception {
+    JavalinTest.test(app, (server, client) ->
+        assertEquals(200, client.post("/api/stats/batch",
+            "[" + phoneResult(U1, "gone", "World History", true) + "]").code()));
+    assertEquals(1, statCount());
+  }
+
+  @Test
+  void postBatch_onlyRequiredFields_isAccepted() throws Exception {
+    JavalinTest.test(app, (server, client) ->
+        assertEquals(200, client.post("/api/stats/batch",
+            "[{\"clientUuid\":\"" + U1 + "\",\"canonicalTopic\":\"World History\",\"passed\":true}]").code()));
+    assertEquals(1, statCount());
+  }
+
+  @Test
+  void postBatch_oneInvalid_savesNothing() throws Exception {
+    JavalinTest.test(app, (server, client) ->
+        assertEquals(400, client.post("/api/stats/batch",
+            "[" + phoneResult(U1, "c1", "Science & Nature", true)
+                + ",{\"canonicalTopic\":\"World History\",\"passed\":true}]").code()));
+    assertEquals(0, statCount());
+  }
+
+  @Test
+  void postBatch_malformed_returns400() {
+    JavalinTest.test(app, (server, client) -> {
+      assertEquals(400, client.post("/api/stats/batch", "[{\"clientUuid\":\"not-a-uuid\"}]").code());
+      assertEquals(400, client.post("/api/stats/batch", "not json").code());
+    });
+  }
+
+  // ── GET /api/health ──────────────────────────────────────────────────────
+
+  @Test
+  void getHealth_returnsOk() {
+    JavalinTest.test(app, (server, client) -> {
+      var response = client.get("/api/health");
+      assertEquals(200, response.code());
+      assertTrue(response.body().string().contains("clue-api"));
+    });
   }
 
   // ── GET /api/stats/bubble ─────────────────────────────────────────────────

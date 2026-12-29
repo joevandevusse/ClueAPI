@@ -4,13 +4,18 @@ A lightweight REST API that serves Jeopardy clues grouped by canonical topic, bu
 
 ## Overview
 
-ClueApi sits in front of the PostgreSQL database populated by [ClueStorer](../ClueStorer). It exposes three endpoints consumed by the Phase 4 study UI:
+ClueApi sits in front of the PostgreSQL database populated by [ClueStorer](../ClueStorer). Its endpoints serve the web app and the Android app's sync:
 
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/topics` | All canonical topics, sorted alphabetically |
 | GET | `/api/clues?topic=<topic>` | Up to 20 random clues for the given topic |
-| POST | `/api/stats` | Record a pass/fail result for a study session |
+| GET | `/api/stats/bubble` | Clue count, average value and accuracy per topic |
+| GET | `/api/health` | 200 when the API and database are both up |
+| POST | `/api/stats` | Record one result. `canonicalTopic` and `passed` are required; `clueId`, `jeopardyCategory`, `responseMs`, `source`, `clientUuid` and `recordedAt` are optional |
+| POST | `/api/stats/batch` | Record up to 500 results (a JSON array). Each also needs a `clientUuid`. Returns `{"accepted": [...]}` with the IDs now stored; repeats are accepted but stored once |
+
+If `clueId` is known, the clue's current topic is saved instead of the one sent.
 
 ## Requirements
 
@@ -62,4 +67,4 @@ See `../ClueStorer/db/migrations.sql` for the full schema. The tables used by th
 
 - `clues_java` — raw Jeopardy clues
 - `category_mappings` — maps Jeopardy category names to canonical topics (populated by the LLM normalization pipeline)
-- `user_stats` — pass/fail records written by `POST /api/stats`
+- `user_stats` — pass/fail records written by the two `POST` endpoints

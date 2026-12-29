@@ -30,7 +30,7 @@ public class ClueResource {
     String sql;
     if (!allTopics && fromDate != null) {
       sql = """
-          SELECT c.question, c.answer, c.clue_value, c.round, c.game_date, cm.canonical_topic, c.category
+          SELECT c.id, c.question, c.answer, c.clue_value, c.round, c.game_date, cm.canonical_topic, c.category
           FROM clues_java c
           JOIN category_mappings cm ON c.category = cm.jeopardy_category
           WHERE cm.canonical_topic = ? AND c.game_date >= ?
@@ -38,7 +38,7 @@ public class ClueResource {
           """;
     } else if (!allTopics) {
       sql = """
-          SELECT c.question, c.answer, c.clue_value, c.round, c.game_date, cm.canonical_topic, c.category
+          SELECT c.id, c.question, c.answer, c.clue_value, c.round, c.game_date, cm.canonical_topic, c.category
           FROM clues_java c
           JOIN category_mappings cm ON c.category = cm.jeopardy_category
           WHERE cm.canonical_topic = ?
@@ -46,7 +46,7 @@ public class ClueResource {
           """;
     } else if (fromDate != null) {
       sql = """
-          SELECT c.question, c.answer, c.clue_value, c.round, c.game_date, cm.canonical_topic, c.category
+          SELECT c.id, c.question, c.answer, c.clue_value, c.round, c.game_date, cm.canonical_topic, c.category
           FROM clues_java c
           JOIN category_mappings cm ON c.category = cm.jeopardy_category
           WHERE c.game_date >= ?
@@ -54,7 +54,7 @@ public class ClueResource {
           """;
     } else {
       sql = """
-          SELECT c.question, c.answer, c.clue_value, c.round, c.game_date, cm.canonical_topic, c.category
+          SELECT c.id, c.question, c.answer, c.clue_value, c.round, c.game_date, cm.canonical_topic, c.category
           FROM clues_java c
           JOIN category_mappings cm ON c.category = cm.jeopardy_category
           ORDER BY RANDOM() LIMIT ?
@@ -70,6 +70,7 @@ public class ClueResource {
       ResultSet rs = ps.executeQuery();
       while (rs.next()) {
         clues.add(new ClueDto(
+            rs.getString("id"),
             rs.getString("question"),
             rs.getString("answer"),
             rs.getString("clue_value"),

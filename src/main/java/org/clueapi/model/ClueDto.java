@@ -1,6 +1,7 @@
 package org.clueapi.model;
 
 public record ClueDto(
+    String id,
     String question,
     String answer,
     String clueValue,
